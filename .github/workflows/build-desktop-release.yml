@@ -206,6 +206,8 @@ jobs:
 
       - name: Upload Sentry Sourcemaps (beta only)
         # if: ${{ github.repository == 'logseq/logseq' && github.event_name == 'workflow_dispatch' && github.event.inputs.build-target == 'beta' }}
+        # Fork builds have no Sentry token.
+        if: ${{ github.repository == 'logseq/logseq' }}
         run: |
           curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION=2.58.4 bash
           release_name="logseq@${{ steps.ref.outputs.version }}"
@@ -288,6 +290,8 @@ jobs:
           path: builds
 
   build-linux-arm64:
+    # Fork builds: only Linux x64 (no signing secrets for the others).
+    if: ${{ github.repository == 'logseq/logseq' }}
     runs-on: ubuntu-22.04
     needs: [ compile-cljs ]
     steps:
@@ -349,6 +353,8 @@ jobs:
           path: builds
 
   build-windows-x64:
+    # Fork builds: only Linux x64 (no signing secrets for the others).
+    if: ${{ github.repository == 'logseq/logseq' }}
     runs-on: windows-latest
     needs: [ compile-cljs ]
     steps:
@@ -427,6 +433,8 @@ jobs:
           path: builds
 
   build-windows-arm64:
+    # Fork builds: only Linux x64 (no signing secrets for the others).
+    if: ${{ github.repository == 'logseq/logseq' }}
     runs-on: windows-latest
     needs: [ compile-cljs ]
     steps:
@@ -505,6 +513,8 @@ jobs:
           path: builds
 
   build-macos-x64:
+    # Fork builds: only Linux x64 (no signing secrets for the others).
+    if: ${{ github.repository == 'logseq/logseq' }}
     needs: [ compile-cljs ]
     runs-on: macos-15-intel
     steps:
@@ -591,6 +601,8 @@ jobs:
           path: builds
 
   build-macos-arm64:
+    # Fork builds: only Linux x64 (no signing secrets for the others).
+    if: ${{ github.repository == 'logseq/logseq' }}
     needs: [ compile-cljs ]
     runs-on: macos-15
     steps:
