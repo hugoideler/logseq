@@ -6,6 +6,7 @@
             [datascript.core :as d]
             [frontend.components.property.value :as property-value]
             [frontend.components.select :as select]
+            [frontend.context.i18n :refer [t]]
             [frontend.db.async :as db-async]
             [frontend.db.hooks :as db-hooks]
             [frontend.handler.block :as block-handler]
@@ -1009,6 +1010,48 @@
                                              :logseq.property/type :date}))
       (is (some #{[:when-id nil]} @calls*)
           "When the block no longer has a checked-property, stale local selection is cleared."))))
+
+(deftest repeat-when-controls-canceled-hint-test
+  (let [done {:db/id 11
+              :db/ident :logseq.property/status.done
+              :block/title "Done"
+              :logseq.property/choice-checkbox-state true}
+        canceled {:db/id 12
+                  :db/ident :logseq.property/status.canceled
+                  :block/title "Canceled"}
+        status-property {:db/id 10
+                         :db/ident :logseq.property/status
+                         :property/closed-values [done canceled]}
+        size-property {:db/id 20
+                       :db/ident :user.property/size
+                       :property/closed-values [{:db/id 21
+                                                 :block/title "S"
+                                                 :logseq.property/choice-checkbox-state true}
+                                                {:db/id 22
+                                                 :block/title "L"}]}
+        block {:db/id 1
+               :block/uuid #uuid "11111111-1111-1111-1111-111111111111"}
+        hint (t :property.repeat/canceled-skips-hint)
+        hint? (fn [status-property' repeated? when-id]
+                (string/includes?
+                 (render-static
+                  (property-value/repeat-when-controls block status-property' done
+                                                       [status-property' size-property]
+                                                       when-id (fn [_]) repeated?))
+                 hint))]
+    (is (hint? status-property true nil)
+        "A repeat on Status says that Canceled skips to the next date.")
+    (is (not (hint? status-property true 20))
+        "A repeat on another property has no Canceled.")
+    (is (not (hint? status-property false nil))
+        "Without the repeat on, Canceled moves nothing.")
+    (is (not (hint? (assoc status-property :property/closed-values
+                           [(dissoc done :logseq.property/choice-checkbox-state)
+                            (assoc canceled :logseq.property/choice-checkbox-state true)])
+                    true nil))
+        "With Canceled as the checked choice, the line above already names it.")
+    (is (not (hint? status-property true 30))
+        "A checked property missing from the list (a checkbox, say) shows Status as fallback, but the worker follows it, so no hint.")))
 
 (deftest repeat-every-controls-clears-stale-unit-selection-test
   (let [stale-unit-id 90

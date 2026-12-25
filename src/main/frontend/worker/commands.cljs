@@ -18,8 +18,10 @@
      {:title "Repeated task"
       :entity-conditions [{:property :logseq.property.repeat/repeated?
                            :value true}]
+      ;; Done completes an occurrence and Canceled skips it: both move the
+      ;; series on, and the status history keeps which one it was
       :tx-conditions [{:property :status
-                       :value :done}]
+                       :value #{:done :logseq.property/status.canceled}}]
       :actions [[:reschedule]
                 [:set-property :status :todo]]}]
     [:property-history
@@ -66,10 +68,11 @@
     value))
 
 (defn satisfy-condition?
-  "Whether entity or updated datoms satisfy the `condition`"
+  "Whether entity or updated datoms satisfy the `condition`. A set as its
+  `:value` matches any of the values in it."
   [db entity {:keys [kind property value]} datoms]
   (let [property' (get-property entity property)
-        value' (get-value entity property value)]
+        values' (map #(get-value entity property %) (if (set? value) value [value]))]
     (when-let [property-entity (d/entity db property')]
       (let [value-matches? (fn [datom-value]
                              (let [ref? (contains? db-property-type/all-ref-property-types (:logseq.property/type property-entity))
@@ -82,23 +85,26 @@
                                               (d/entity db datom-value)
                                               :else
                                               datom-value)]
-                               (cond
-                                 (qualified-keyword? value')
-                                 (and (map? db-value) (= value' (:db/ident db-value)))
+                               (some (fn [value']
+                                       (cond
+                                         (qualified-keyword? value')
+                                         (and (map? db-value) (= value' (:db/ident db-value)))
 
-                                 ref?
-                                 (or
-                                  (and (uuid? value') (= (:block/uuid db-value) value'))
-                                  (= value' (db-property/property-value-content db-value))
-                                  (= value' (:db/id db-value)))
+                                         ref?
+                                         (or
+                                          (and (uuid? value') (= (:block/uuid db-value) value'))
+                                          (= value' (db-property/property-value-content db-value))
+                                          (= value' (:db/id db-value)))
 
-                                 :else
-                                 (= db-value value'))))]
+                                         :else
+                                         (= db-value value')))
+                                     values')))]
         (if (seq datoms)
           (case kind
             :datom-attribute-check?
             (some (fn [d]
-                    (= value' (get (d/entity db (:a d)) property)))
+                    (let [v (get (d/entity db (:a d)) property)]
+                      (some #(= % v) values')))
                   datoms)
 
             (some (fn [d] (and (value-matches? (:v d)) (:added d)))

@@ -1403,6 +1403,7 @@
  :property.priority/medium "Gemiddeld"
  :property.priority/urgent "Urgent"
 
+ :property.repeat/canceled-skips-hint "Geannuleerd slaat over naar de volgende datum"
  :property.repeat/date "Herhaaldatum"
  :property.repeat/datetime "Herhaaldatum en -tijd"
  :property.repeat/every "Elke"

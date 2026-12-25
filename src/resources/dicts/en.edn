@@ -1606,6 +1606,7 @@
  :property.priority/medium "Medium"
  :property.priority/urgent "Urgent"
 
+ :property.repeat/canceled-skips-hint "Canceled skips to the next date"
  :property.repeat/date "Repeat date"
  :property.repeat/datetime "Repeat datetime"
  :property.repeat/every "Every"

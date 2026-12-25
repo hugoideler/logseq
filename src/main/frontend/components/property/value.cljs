@@ -690,7 +690,7 @@
         :on-select persist-unit!})]]))
 
 (hsx/defc repeat-when-controls
-  [block status-property status-done full-properties when-id set-when-id!]
+  [block status-property status-done full-properties when-id set-when-id! repeated?]
   (let [properties (->> full-properties
                         (filter (fn [property']
                                   (and (not (ldb/built-in? property'))
@@ -732,7 +732,14 @@
        (t :property.repeat/is-label)]
       (when done-choice
         (or (db-property/built-in-display-title done-choice t)
-            (:block/title done-choice)))]]))
+            (:block/title done-choice)))]
+     ;; selected-when-id, not when-property: the worker follows the stored id;
+     ;; with Canceled as the checked choice, the line above already names it
+     (when (and repeated?
+                (= selected-when-id (:db/id status-property))
+                (not= :logseq.property/status.canceled (:db/ident done-choice)))
+       [:div.text-xs.text-muted-foreground
+        (t :property.repeat/canceled-skips-hint)])]))
 
 (hsx/defc repeat-setting
   [block* property]
@@ -808,7 +815,7 @@
         [:div.text-muted-foreground
          (t :property.repeat/next-date)]
         (property-value block repeat-type-property opts)]
-       (repeat-when-controls block status-property status-done full-properties when-id set-when-id!)])))
+       (repeat-when-controls block status-property status-done full-properties when-id set-when-id! checked?)])))
 
 (defn- <resolve-journal-page-for-date
   ([^js d]

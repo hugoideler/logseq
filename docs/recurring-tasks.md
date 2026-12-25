@@ -5,6 +5,11 @@ on org-mode's three repeater cookies. Picking the right one lets you
 say exactly how the next occurrence should be computed when you mark
 a task DONE.
 
+When the repeat follows Status (the default), CANCELED on a recurring
+task skips the current occurrence: the series
+moves on exactly as after DONE, and the status history keeps the
+CANCELED. To end a series, turn its repeat off.
+
 This document is the reference for contributors working on the
 scheduler and for users who want the full behavior specification. The
 short, user-facing version lives in
@@ -17,7 +22,7 @@ short, user-facing version lives in
 > *Repeats from the last time you marked the block done.*
 
 The next occurrence is one interval after the moment you marked the
-task DONE, regardless of what the original scheduled date was.
+task DONE (or CANCELED, when the repeat follows Status), regardless of what the original scheduled date was.
 
 **Best for:** habits and cadence-driven recurrences — things where the
 clock restarts the moment you finish.
@@ -80,6 +85,9 @@ This preserves the behavior that existed before the three cookies were
 honored independently; no existing task changes on upgrade. Users who
 want `.+` or `+` semantics can pick them via the repeat-setting
 popover on the task.
+
+CANCELED used to leave a recurring task as it was, which some used to
+stop a series; it now skips one occurrence instead.
 
 ## Implementation reference
 

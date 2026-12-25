@@ -1606,6 +1606,7 @@
  :property.priority/medium "中"
  :property.priority/urgent "紧急"
 
+ :property.repeat/canceled-skips-hint "设为已取消时跳到下一个日期"
  :property.repeat/date "重复日期"
  :property.repeat/datetime "重复日期时间"
  :property.repeat/every "每"
