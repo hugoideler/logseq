@@ -188,6 +188,14 @@
    (let [tag (locale-tag (:preferred-language (state/get-state)))]
      (.format (js/Intl.NumberFormat. tag (clj->js opts)) n))))
 
+(defn locale-format-list
+  "Join strings into a list using Intl.ListFormat with the application locale.
+   `opts` are Intl.ListFormat options; {:type \"disjunction\"} gives an or-list."
+  ([items] (locale-format-list items {}))
+  ([items opts]
+   (let [tag (locale-tag (:preferred-language (state/get-state)))]
+     (.format (js/Intl.ListFormat. tag (clj->js opts)) (clj->js (vec items))))))
+
 (defn locale-format-date
   "Format a js/Date using Intl.DateTimeFormat with the application locale."
   ([d] (locale-format-date d {:year "numeric" :month "short" :day "numeric"}))

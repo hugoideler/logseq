@@ -7,7 +7,7 @@
             [frontend.components.icon :as icon-component]
             [frontend.components.select :as select]
             [frontend.config :as config]
-            [frontend.context.i18n :refer [t]]
+            [frontend.context.i18n :refer [locale-format-list t]]
             [frontend.date :as date]
             [frontend.db.async :as db-async]
             [frontend.db.hooks :as db-hooks]
@@ -712,7 +712,14 @@
                                 (when (true? (:logseq.property/choice-checkbox-state choice))
                                   choice))
                               (:property/closed-values when-property))
-                        status-done)]
+                        status-done)
+        ;; the worker's :repeated-task also moves on for these; not when
+        ;; when-property is only the fallback for a property missing above
+        skip-choices (when (= selected-when-id (:db/id when-property))
+                       (filter (fn [choice]
+                                 (and (contains? db-property/repeat-skip-statuses (:db/ident choice))
+                                      (not= (:db/id choice) (:db/id done-choice))))
+                               (:property/closed-values when-property)))]
     [:div.flex.flex-col.gap-2.text-sm
      [:div.text-muted-foreground
       (t :property.repeat/when)]
@@ -730,9 +737,9 @@
      [:div.flex.flex-row.gap-1.text-sm
       [:div.text-muted-foreground
        (t :property.repeat/is-label)]
-      (when done-choice
-        (or (db-property/built-in-display-title done-choice t)
-            (:block/title done-choice)))]]))
+      ;; an or-list: any of these moves the repeat on
+      (locale-format-list (map #(db-property/built-in-display-title % t) (cons done-choice skip-choices))
+                          {:type "disjunction"})]]))
 
 (hsx/defc repeat-setting
   [block* property]
