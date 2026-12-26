@@ -572,3 +572,117 @@
               "tx data is returned so the property's default-value block gets written")
           (is (= 2 (count tx))
               "tx has the value block and the property-default wiring"))))))
+
+(defn- set-repeating-task-status
+  "Sets the Status of a daily repeating task, scheduled at 9:00 on 10 Jan 2030,
+  to `status` at 8:30 the day after, and returns the db and the commands' tx.
+  `setup`, a fn of the conn and the block or nil, runs before the status change."
+  [status repeat-type setup]
+  (let [now (t/date-time 2030 1 11 8 30)
+        nine (tc/to-long (t/date-time 2030 1 10 9 0))
+        conn (db-test/create-conn-with-blocks
+              {:properties {:reviewed {:logseq.property/type :checkbox}}
+               :pages-and-blocks
+               [{:page {:block/title "Regression Sandbox"}
+                 :blocks [{:block/title "daily task"
+                           :build/properties
+                           {:logseq.property.repeat/repeated? true
+                            :logseq.property.repeat/recur-frequency 1
+                            :logseq.property.repeat/recur-unit :logseq.property.repeat/recur-unit.day
+                            :logseq.property/scheduled nine
+                            :logseq.property/status :logseq.property/status.todo}}]}]})
+        block (db-test/find-block-by-content @conn "daily task")
+        _ (d/transact! conn [[:db/add (:db/id block) :logseq.property.repeat/repeat-type repeat-type]])
+        _ (when setup (setup conn block))
+        report (d/transact! conn [[:db/add (:db/id block) :logseq.property/status status]])]
+    (with-redefs [t/now (fn [] now)]
+      {:db @conn
+       :block block
+       :tx (doall (commands/run-commands report))})))
+
+(defn- scheduled-and-status
+  [{:keys [block tx]}]
+  [(tx-add-value tx (:db/id block) :logseq.property/scheduled)
+   (tx-add-value tx (:db/id block) :logseq.property/status)])
+
+(deftest canceled-skips-a-repeated-task-test
+  (testing "Canceled moves Scheduled to the next occurrence and sets Todo"
+    (is (= [(tc/to-long (t/date-time 2030 1 11 9 0)) :logseq.property/status.todo]
+           (scheduled-and-status
+            (set-repeating-task-status :logseq.property/status.canceled double-plus nil)))))
+  (testing "Canceled moves the series exactly as Done does"
+    (doseq [repeat-type [dotted-plus plus double-plus]]
+      (let [canceled (scheduled-and-status (set-repeating-task-status :logseq.property/status.canceled repeat-type nil))]
+        (is (some? (first canceled)) (str repeat-type))
+        (is (= (scheduled-and-status (set-repeating-task-status :logseq.property/status.done repeat-type nil))
+               canceled)
+            (str repeat-type)))))
+  (testing "the status history keeps the Canceled"
+    (let [{:keys [db tx]} (set-repeating-task-status :logseq.property/status.canceled double-plus nil)
+          canceled-id (:db/id (d/entity db :logseq.property/status.canceled))]
+      (is (some #(= canceled-id (:logseq.property.history/ref-value %)) (filter map? tx))))))
+
+(deftest canceled-leaves-other-tasks-alone-test
+  (testing "Canceled on a task without a repeat stays Canceled"
+    (is (= [nil nil]
+           (scheduled-and-status
+            (set-repeating-task-status :logseq.property/status.canceled double-plus
+                                       (fn [conn block]
+                                         (d/transact! conn [[:db/add (:db/id block) :logseq.property.repeat/repeated? false]])))))))
+  (testing "Canceled does nothing when the repeat follows another property"
+    (is (= [nil nil]
+           (scheduled-and-status
+            (set-repeating-task-status :logseq.property/status.canceled double-plus
+                                       (fn [conn block]
+                                         (d/transact! conn [[:db/add (:db/id block) :logseq.property.repeat/checked-property :user.property/reviewed]])))))))
+  (testing "Other statuses do nothing"
+    (doseq [status [:logseq.property/status.doing :logseq.property/status.backlog]]
+      (is (= [nil nil] (scheduled-and-status (set-repeating-task-status status double-plus nil)))
+          (str status)))))
+
+(deftest canceled-skip-does-not-require-task-class-test
+  ;; The command never reads tags (the blocks above are untagged); this pins the
+  ;; case of a node whose own class declares Status, such as a birthday class.
+  (testing "a yearly repeat on a node of a non-Task class with Status skips on Canceled"
+    (let [now (t/date-time 2030 3 2 8 0)
+          conn (db-test/create-conn-with-blocks
+                {:classes {:Birthday {:build/class-properties [:logseq.property/status :logseq.property/scheduled]}}
+                 :pages-and-blocks
+                 [{:page {:block/title "Regression Sandbox"}
+                   :blocks [{:block/title "Jane Doe"
+                             :build/tags [:Birthday]
+                             :build/properties
+                             {:logseq.property.repeat/repeated? true
+                              :logseq.property.repeat/recur-frequency 1
+                              :logseq.property.repeat/recur-unit :logseq.property.repeat/recur-unit.year
+                              :logseq.property/scheduled (tc/to-long (t/date-time 2030 3 1))
+                              :logseq.property/status :logseq.property/status.todo}}]}]})
+          block (db-test/find-block-by-content @conn "Jane Doe")
+          report (d/transact! conn [[:db/add (:db/id block)
+                                     :logseq.property/status
+                                     :logseq.property/status.canceled]])]
+      ;; default repeat type ++: the first yearly step after now
+      (with-redefs [t/now (fn [] now)]
+        (is (= [(tc/to-long (t/date-time 2031 3 1)) :logseq.property/status.todo]
+               (scheduled-and-status {:block block :tx (doall (commands/run-commands report))})))))))
+
+(deftest canceled-as-the-checked-choice-reschedules-once-test
+  (testing "with Canceled mapped as Status's checked choice, the series moves on once"
+    (let [{:keys [db block tx] :as result}
+          (set-repeating-task-status
+           :logseq.property/status.canceled double-plus
+           (fn [conn block]
+             (let [done-id (:db/id (d/entity @conn :logseq.property/status.done))
+                   canceled-id (:db/id (d/entity @conn :logseq.property/status.canceled))]
+               (d/transact! conn [[:db/retract done-id :logseq.property/choice-checkbox-state]
+                                  [:db/add canceled-id :logseq.property/choice-checkbox-state true]
+                                  [:db/add (:db/id block) :logseq.property.repeat/checked-property :logseq.property/status]]))))]
+      ;; with a checked property, Todo is set as its unchecked choice's id
+      (is (= [(tc/to-long (t/date-time 2030 1 11 9 0))
+              (:db/id (d/entity db :logseq.property/status.todo))]
+             (scheduled-and-status result)))
+      (is (= 1 (count (filter (fn [tx']
+                                (and (vector? tx')
+                                     (= (:db/id block) (nth tx' 1))
+                                     (= :logseq.property/scheduled (nth tx' 2))))
+                              tx)))))))
