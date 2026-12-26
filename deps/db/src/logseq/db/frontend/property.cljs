@@ -704,6 +704,11 @@
                                                         :public? false
                                                         :hide? true}})))
 
+(def repeat-skip-statuses
+  "Status values that skip one occurrence of a repeating task: the repeat moves
+  on as after its checked choice (Done), and the status history keeps the skip."
+  #{:logseq.property/status.canceled})
+
 (def public-built-in-properties
   (->> built-in-properties
        (keep (fn [[k v]] (when (get-in v [:schema :public?]) k)))

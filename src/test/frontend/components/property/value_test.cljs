@@ -6,6 +6,7 @@
             [datascript.core :as d]
             [frontend.components.property.value :as property-value]
             [frontend.components.select :as select]
+            [frontend.context.i18n :refer [locale-format-list t]]
             [frontend.db.async :as db-async]
             [frontend.db.hooks :as db-hooks]
             [frontend.handler.block :as block-handler]
@@ -16,6 +17,7 @@
             [frontend.state :as state]
             [goog.object :as gobj]
             [logseq.db :as ldb]
+            [logseq.db.frontend.property :as db-property]
             [logseq.db.test.helper :as db-test]
             [logseq.shui.hooks :as hooks]
             [promesa.core :as p]))
@@ -1009,6 +1011,49 @@
                                              :logseq.property/type :date}))
       (is (some #{[:when-id nil]} @calls*)
           "When the block no longer has a checked-property, stale local selection is cleared."))))
+
+(deftest repeat-when-controls-lists-skip-statuses-test
+  (let [done {:db/id 11
+              :db/ident :logseq.property/status.done
+              :block/title "Done"
+              :logseq.property/choice-checkbox-state true}
+        canceled {:db/id 12
+                  :db/ident :logseq.property/status.canceled
+                  :block/title "Canceled"}
+        status-property {:db/id 10
+                         :db/ident :logseq.property/status
+                         :property/closed-values [done canceled]}
+        size-property {:db/id 20
+                       :db/ident :user.property/size
+                       :property/closed-values [{:db/id 21
+                                                 :block/title "S"
+                                                 :logseq.property/choice-checkbox-state true}
+                                                {:db/id 22
+                                                 :block/title "L"}]}
+        block {:db/id 1
+               :block/uuid #uuid "11111111-1111-1111-1111-111111111111"}
+        html (fn [status-property' when-id]
+               (render-static
+                (property-value/repeat-when-controls block status-property' done
+                                                     [status-property' size-property]
+                                                     when-id (fn [_]))))
+        done-title (db-property/built-in-display-title done t)
+        canceled-title (db-property/built-in-display-title canceled t)]
+    (is (string/includes? (html status-property nil)
+                          (locale-format-list [done-title canceled-title] {:type "disjunction"}))
+        "A repeat on Status names Done or the skip status Canceled.")
+    (is (not (string/includes? (html status-property 20) canceled-title))
+        "A repeat on another property names only its own checked choice.")
+    (let [remapped (assoc status-property :property/closed-values
+                          [(dissoc done :logseq.property/choice-checkbox-state)
+                           (assoc canceled :logseq.property/choice-checkbox-state true)])
+          out (html remapped nil)]
+      (is (and (string/includes? out canceled-title)
+               (= 1 (count (re-seq (re-pattern canceled-title) out)))
+               (not (string/includes? out done-title)))
+          "With Canceled as the checked choice, it is named once."))
+    (is (not (string/includes? (html status-property 30) canceled-title))
+        "A checked property missing from the list falls back to Status for display, but the worker follows it, so no skip status.")))
 
 (deftest repeat-every-controls-clears-stale-unit-selection-test
   (let [stale-unit-id 90

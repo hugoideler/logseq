@@ -2174,3 +2174,65 @@
         (is (= :logseq.property/status.todo (status)))
         (finally
           (reset! ldb/*transact-pipeline-fn prev-pipeline))))))
+
+;; Canceled twin of redo-repeating-deadline-does-not-advance-extra-interval-test,
+;; kept separate so that test stays as upstream has it; follow its changes on rebase.
+(deftest undo-redo-canceled-repeating-deadline-test
+  (testing "Canceled on a daily repeating Deadline skips once; undo restores the date, redo skips again"
+    (worker-undo-redo/clear-history! test-repo)
+    (let [conn (worker-state/get-datascript-conn test-repo)
+          prev-pipeline @ldb/*transact-pipeline-fn
+          deadline-oct-10 (tc/to-long (t/date-time 2026 10 10))
+          deadline-oct-11 (tc/to-long (t/date-time 2026 10 11))
+          task-uuid (random-uuid)
+          deadline (fn []
+                     (:logseq.property/deadline (d/entity @conn [:block/uuid task-uuid])))
+          status (fn []
+                   (some-> (d/entity @conn [:block/uuid task-uuid])
+                           :logseq.property/status
+                           :db/ident))
+          canceled-history (fn []
+                             (count (d/q '[:find ?h :in $ ?tu :where
+                                           [?b :block/uuid ?tu]
+                                           [?h :logseq.property.history/block ?b]
+                                           [?h :logseq.property.history/ref-value ?v]
+                                           [?v :db/ident :logseq.property/status.canceled]]
+                                         @conn task-uuid)))]
+      (ldb/register-transact-pipeline-fn! worker-pipeline/transact-pipeline)
+      (try
+        (sqlite-build/create-blocks
+         conn
+         [{:page {:block/title "undo canceled repeat"}
+           :blocks [{:block/title "QA canceled day"
+                     :block/uuid task-uuid
+                     :build/tags [:logseq.class/Task]
+                     :build/properties
+                     {:logseq.property/status :logseq.property/status.todo
+                      :logseq.property/deadline deadline-oct-10
+                      :logseq.property.repeat/repeated? true
+                      :logseq.property.repeat/recur-frequency 1
+                      :logseq.property.repeat/recur-unit :logseq.property.repeat/recur-unit.day}}]}])
+        (d/transact! conn
+                     [[:db/add [:block/uuid task-uuid]
+                       :logseq.property.repeat/repeat-type
+                       :logseq.property.repeat/repeat-type.plus]])
+        (worker-undo-redo/clear-history! test-repo)
+        (apply-ops! conn
+                    [[:set-block-property [task-uuid
+                                           :logseq.property/status
+                                           :logseq.property/status.canceled]]]
+                    (local-tx-meta {:client-id "test-client"}))
+        (is (= deadline-oct-11 (deadline)))
+        (is (= :logseq.property/status.todo (status)))
+        (is (= 1 (canceled-history)))
+        (dotimes [_ 2]
+          (is (map? (worker-undo-redo/undo test-repo)))
+          (is (= deadline-oct-10 (deadline)))
+          (is (= :logseq.property/status.todo (status)))
+          (is (= 0 (canceled-history)) "undo removes the Canceled history entry")
+          (is (map? (worker-undo-redo/redo test-repo)))
+          (is (= deadline-oct-11 (deadline)) "redo skips once, not twice")
+          (is (= :logseq.property/status.todo (status)))
+          (is (= 1 (canceled-history)) "redo records one Canceled entry, not two"))
+        (finally
+          (reset! ldb/*transact-pipeline-fn prev-pipeline))))))
